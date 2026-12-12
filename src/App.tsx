@@ -27,7 +27,8 @@ const SIDE_ROT: Record<Side, number> = { bottom: 0, right: -90, top: 180, left: 
 const MAXLISTEN = 30;
 const JUDGE_MS = 3400;
 const MAX_LOAD_FAILS = 4;
-const ALL_CATS = CATEGORIES.map(c => c.id);
+/** One game = one category; this is the one selected at first. */
+const DEFAULT_CATS = [CATEGORIES[0].id];
 
 class AudioEngine {
     ctx: AudioContext | null = null;
@@ -137,7 +138,7 @@ export function App() {
     const [phase, setPhase] = useState<Phase>('setup');
     const [count, setCount] = useState(4);
     const [win, setWin] = useState(DEFAULT_WIN);
-    const [cats, setCats] = useState<string[]>(ALL_CATS);
+    const [cats, setCats] = useState<string[]>(DEFAULT_CATS);
     const [customs, setCustoms] = useState<CustomCategory[]>(loadCustom);
     const [importing, setImporting] = useState(isLoginCallback);
     const allCats: Category[] = [...CATEGORIES, ...customs];
@@ -148,14 +149,14 @@ export function App() {
     const addCustom = (c: CustomCategory) => {
         const next = [...customs, c];
         setCustoms(next); saveCustom(next);
-        setCats(cs => [...cs, c.id]);
+        setCats([c.id]);
         setImporting(false);
     };
     const removeCustom = (c: CustomCategory) => {
         if (!window.confirm(`למחוק את הקטגוריה "${c.name}"?`)) return;
         const next = customs.filter(x => x.id !== c.id);
         setCustoms(next); saveCustom(next);
-        setCats(cs => { const left = cs.filter(x => x !== c.id); return left.length ? left : ALL_CATS; });
+        setCats(cs => (cs.includes(c.id) ? DEFAULT_CATS : cs));
     };
     const [names, setNames] = useState<string[]>(['שחקן 1', 'שחקן 2', 'שחקן 3', 'שחקן 4']);
     const [players, setPlayers] = useState<Player[]>([]);
@@ -172,7 +173,7 @@ export function App() {
     const engine = useRef(new AudioEngine());
     const deck = useRef<Card[]>([]);
     const deckIdx = useRef(0);
-    const deckCats = useRef<string[]>(ALL_CATS);
+    const deckCats = useRef<string[]>(DEFAULT_CATS);
     const noAudio = useRef(false);   // set when audio keeps failing to load
     const failStreak = useRef(0);
     const loadId = useRef(0);        // ignore loads that finish after the turn moved on
@@ -269,7 +270,8 @@ export function App() {
                 setPlayers(data.players);
                 setTurn(typeof data.turn === 'number' ? data.turn : 0);
                 setWinner(null);
-                const cs = Array.isArray(data.cats) && data.cats.length ? data.cats : ALL_CATS;
+                const known = Array.isArray(data.cats) ? data.cats.filter((id: string) => allCatsRef.current.some(c => c.id === id)) : [];
+                const cs = known.length ? [known[0]] : DEFAULT_CATS;
                 setCats(cs);
                 resetDeck(cs);
                 startTurn();
@@ -440,13 +442,14 @@ export function App() {
             <div className="hit-setup">
                 <div className="hit-logo">Timeliner</div>
                 <div className="hit-sub">נחשו מתי זה קרה · מי שמשלים ראשון {win} כרטיסים על הציר מנצח</div>
-                <div className="hit-setup-row hit-cats">
+                <div className="hit-cats-label">בחרו משחק:</div>
+                <div className="hit-setup-row hit-cats" role="radiogroup" aria-label="קטגוריה">
                     {allCats.map(c => {
                         const on = cats.includes(c.id);
                         const custom = (c as CustomCategory).custom ? c as CustomCategory : null;
                         return <span key={c.id} className="hit-cat-wrap">
-                            <button type="button" className={'hit-chip hit-cat' + (on ? ' on' : '')}
-                                onClick={() => setCats(cs => on ? (cs.length > 1 ? cs.filter(x => x !== c.id) : cs) : [...cs, c.id])}>
+                            <button type="button" role="radio" aria-checked={on} className={'hit-chip hit-cat' + (on ? ' on' : '')}
+                                onClick={() => setCats([c.id])}>
                                 <span className="hit-cat-icon">{c.icon}</span>{c.name}{custom && <span className="hit-cat-count">{c.items.length}</span>}
                             </button>
                             {custom && <button type="button" className="hit-cat-del" aria-label={'מחיקת ' + c.name} onClick={() => removeCustom(custom)}>×</button>}

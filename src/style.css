@@ -369,3 +369,4 @@ details.imp-section:not([open]) { gap: 0; }
 .imp-year.warn { border-color: #ffd166; }
 .imp-footer { display: flex; align-items: center; gap: 8px; }
 .imp-footer .imp-muted { margin-inline-end: auto; }
+.hit-cats-label { color: #aab3cc; font-size: 14px; margin-bottom: -6px; }
