@@ -54,6 +54,19 @@ npm run preview
 6. בשירים מאותה שנה כל מיקום ששומר על סדר שנים לא יורד נחשב תקין.
 7. התור עובר לשחקן הבא. הראשון שמגיע ליעד מנצח.
 
+### קטגוריות
+
+במסך הפתיחה בוחרים קטגוריה אחת או יותר, והכרטיסים שלהן מתערבבים לחפיסה אחת:
+
+- 🎵 **מוזיקה**: תקליט שמתנגן בהקשה (צלילי הדגמה או קטלוג מקומי). כבויה כברירת מחדל במצב הדגמה, כי השנים של צלילי הבדיקה אינן אמיתיות.
+- 💡 **היסטוריה והמצאות**, 🏆 **ספורט**, 🇮🇱 **תולדות ישראל**: כרטיסי טקסט, בלי מדיה. הכרטיס מציג את האירוע, והשנה נחשפת אחרי המיקום.
+
+כל קטגוריה היא רשימה פשוטה ב-`src/categories/`. כדי להוסיף קטגוריה יוצרים קובץ שמייצא `Item[]` ומוסיפים שורה ב-`src/categories/index.ts`. השנים נבחרו כך שיהיו מוסכמות, אבל עדיין אין להן מקורות מתועדים. ראו [PACKS.md](PACKS.md).
+
+### גדלים ומסכים
+
+כל הגדלים נגזרים ממידות המסך: עובי הפאנלים, הכרטיסים, התקליט והגופנים. גודל הכרטיס במרכז נקבע לפי המרחב כפי שהשחקן שבתור רואה אותו, והודעות המשחק מסתובבות אליו.
+
 הרשימה מתערבבת בלי חזרות עד שממצים אותה, ואז מתערבבת מחדש. מצב המשחק חי בזיכרון, לא נשמר אוטומטית אחרי רענון. מעבר לטאב למסך מלא מעביר שחקנים וניקוד ב-fragment של הכתובת, אך לא את התקליט הנוכחי או את סדר החפיסה. הימנעו משיתוף כתובת כזאת אם שמות השחקנים פרטיים.
 
 ## הוספת שמע מורשה, מקומית בלבד
@@ -78,7 +91,9 @@ npm run preview
 
 ### הרעיונות שניר ועופר העלו
 
-- [ ] חבילות קטגוריה: סרטים לפי שנת יציאה, אירועים היסטוריים והמצאות על ציר זמן.
+- [x] קטגוריות טקסט מובנות: היסטוריה והמצאות, ספורט ותולדות ישראל.
+- [ ] קטגוריית סרטים לפי שנת יציאה.
+- [ ] מקורות מתועדים לשנים בקטגוריות הטקסט.
 - [ ] תשתית לחבילות תוכן נפרדות, כדי שתורמים יוכלו להוסיף חבילה בלי לשנות את מנוע המשחק. זהו כיוון מימוש מוצע לרעיונות, עדיין לא יכולת קיימת. ראו [PACKS.md](PACKS.md).
 
 ### הצעות טכניות לאישור
@@ -141,6 +156,8 @@ For local licensed audio, add files under `public/audio/` and a `public/catalog.
 Game state is memory-only. A fullscreen-tab handoff carries names and scores in the URL fragment, but not the current card or deck order. Refreshing resets the game.
 
 ### Roadmap
+
+Built-in text categories now exist: history & inventions, sports, and Israeli history (`src/categories/`), selectable on the setup screen and mixable with music. Their years are chosen to be undisputed but do not yet carry documented sources. Movies remain an idea.
 
 Nir and Ofer's category ideas: movie release years, historical events, and inventions on a timeline. Proposed architecture: separate content packs that contributors can add without changing the core engine. This is a design direction, not an implemented pack system. See [PACKS.md](PACKS.md).
 

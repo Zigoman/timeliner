@@ -1,6 +1,6 @@
 # Content packs, proposed design | חבילות תוכן
 
-Design draft only. The current implementation still uses the music-shaped `Song` type. It does not load generic content packs yet.
+Design draft only. A first, simpler step is implemented: built-in text categories in `src/categories/` (a generic `Item` type with optional audio, a `Category` list, and a category picker). They are compiled into the app, carry no source URLs yet, and are not loadable packs; the design below remains a proposal.
 
 ## Product direction
 
