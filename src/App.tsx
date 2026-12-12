@@ -179,6 +179,10 @@ export function App() {
     const loadId = useRef(0);        // ignore loads that finish after the turn moved on
     const cardEls = useRef<Record<string, HTMLElement | null>>({});
     const stripEls = useRef<Record<number, HTMLElement | null>>({});
+    const gapEls = useRef<Record<number, HTMLElement | null>>({});
+    const lastPt = useRef<{ x: number; y: number } | null>(null);
+    const scrollRaf = useRef<number | null>(null);
+    const ghostEl = useRef<HTMLDivElement | null>(null);
     const panelEls = useRef<Record<number, HTMLElement | null>>({});
     const dragRef = useRef<{ id: number; sx: number; sy: number; moved: boolean } | null>(null);
     const judgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -326,6 +330,22 @@ export function App() {
         return href;
     };
 
+    // when the gap opens at either end of a long timeline, scroll it into view
+    useEffect(() => {
+        const n = players[turn]?.cards.length ?? 0;
+        if (!drag?.over || drag.slot === null || (drag.slot !== 0 && drag.slot !== n)) return;
+        const slot = drag.slot;
+        const t = setTimeout(() => {
+            const g = gapEls.current[slot], st = stripEls.current[turn];
+            if (!g || !st || st.scrollWidth <= st.clientWidth + 1) return;
+            const left = g.offsetLeft, right = left + g.offsetWidth, s = st.scrollLeft, cw = st.clientWidth;
+            if (left < s) st.scrollTo({ left: left - 10, behavior: 'smooth' });
+            else if (right > s + cw) st.scrollTo({ left: right - cw + 10, behavior: 'smooth' });
+        }, 200);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [drag?.slot, drag?.over, turn]);
+
     // progress ticker
     useEffect(() => {
         if (phase !== 'turn') return;
@@ -378,6 +398,39 @@ export function App() {
         return { slot, over: true };
     };
 
+    /** Pointer position along strip i, in the strip's own (unrotated) left-to-right frame. */
+    const stripLocal = (i: number, x: number, y: number) => {
+        const st = stripEls.current[i];
+        if (!st) return null;
+        const r = st.getBoundingClientRect();
+        const s = sides[i];
+        const lx = s === 'bottom' ? x - r.left : s === 'top' ? r.right - x : s === 'left' ? y - r.top : r.bottom - y;
+        return { st, lx, w: st.clientWidth };
+    };
+
+    // While dragging near either end of a timeline that is longer than its panel, scroll it.
+    const autoScroll = () => {
+        scrollRaf.current = null;
+        const pt = lastPt.current;
+        if (!pt || !dragRef.current?.moved) return;
+        const L = stripLocal(turn, pt.x, pt.y);
+        if (L && L.st.scrollWidth > L.st.clientWidth + 1 && computeDrop(pt.x, pt.y).over) {
+            const EDGE = 56;
+            const dx = L.lx < EDGE ? -Math.min(18, 3 + (EDGE - L.lx) / 5) : L.lx > L.w - EDGE ? Math.min(18, 3 + (L.lx - L.w + EDGE) / 5) : 0;
+            if (dx) {
+                const before = L.st.scrollLeft;
+                L.st.scrollLeft += dx;
+                if (L.st.scrollLeft !== before) setDrag({ x: pt.x, y: pt.y, ...computeDrop(pt.x, pt.y) });
+            }
+        }
+        scrollRaf.current = requestAnimationFrame(autoScroll);
+    };
+    const stopAutoScroll = () => {
+        if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+        scrollRaf.current = null;
+        lastPt.current = null;
+    };
+
     const onRecordDown = (e: React.PointerEvent) => {
         if (phase !== 'turn' || !song) return;
         dragRef.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false };
@@ -388,7 +441,13 @@ export function App() {
         const d = dragRef.current;
         if (!d || d.id !== e.pointerId) return;
         if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 10) return;
-        if (!d.moved) { d.moved = true; if (song?.u) engine.current.pause(); setTick(t => t + 1); }
+        if (!d.moved) {
+            d.moved = true;
+            if (song?.u) engine.current.pause();
+            setTick(t => t + 1);
+            scrollRaf.current = requestAnimationFrame(autoScroll);
+        }
+        lastPt.current = { x: e.clientX, y: e.clientY };
         const { slot, over } = computeDrop(e.clientX, e.clientY);
         setDrag({ x: e.clientX, y: e.clientY, slot, over });
     };
@@ -396,6 +455,7 @@ export function App() {
     const onRecordUp = (e: React.PointerEvent) => {
         const d = dragRef.current;
         dragRef.current = null;
+        stopAutoScroll();
         if (!d) return;
         if (!d.moved) { if (song?.u) togglePlay(); return; }
         const { slot, over } = computeDrop(e.clientX, e.clientY);
@@ -493,6 +553,13 @@ export function App() {
         const s = sideOf(i);
         const cls = 'hit-panel hit-panel-' + s + (isActive ? ' active' : ' dim') + (isActive && drag?.over ? ' drop' : '');
         const slot = isActive && drag?.over ? drag.slot : null;
+        const n = p.cards.length;
+        const gap = (k: number) => isActive && drag
+            ? <div key={'gap' + k} ref={el => { gapEls.current[k] = el; }}
+                className={'hit-gap' + (slot === k ? ' open' : '') + (slot === k && n > 0 && (k === 0 || k === n) ? ' edge' : '')}>
+                <div className="hit-gap-disc" />
+            </div>
+            : null;
         return <div key={i} ref={el => { panelEls.current[i] = el; }} className={cls} style={{ ['--pc' as any]: p.color }}>
             <div className="hit-panel-head">
                 <span className="hit-pname">{p.name}</span>
@@ -500,7 +567,7 @@ export function App() {
             </div>
             <div className="hit-strip" ref={el => { stripEls.current[i] = el; }}>
                 <div className="hit-strip-inner">
-                    {slot === 0 && <div className="hit-dropmark" />}
+                    {gap(0)}
                     {p.cards.map((c, ci) => <React.Fragment key={ci}>
                         <div ref={el => { cardEls.current[i + ':' + ci] = el; }}
                             className={'hit-mini' + (c.a ? '' : ' txt') + (phase === 'judge' && judge?.ok && i === turn && ci === judge.slot ? ' hit-new' : '')}>
@@ -508,7 +575,7 @@ export function App() {
                             <div className="hit-mini-title">{c.t}</div>
                             {c.a && <div className="hit-mini-artist">{c.a}</div>}
                         </div>
-                        {slot === ci + 1 && <div className="hit-dropmark" />}
+                        {gap(ci + 1)}
                     </React.Fragment>)}
                     {p.cards.length === 0 && slot === null && <div className="hit-empty">{isActive ? 'גררו את הכרטיס לכאן' : ''}</div>}
                 </div>
@@ -530,6 +597,14 @@ export function App() {
     </div>;
 
     const cat = song ? catOf(song.c) : undefined;
+    // Over a timeline the dragged card shrinks to timeline-card size and floats just above the
+    // strip (toward the middle of the board, in the player's own frame), so the gap stays visible.
+    const ghostTransform = () => {
+        if (!drag?.over) return `translate(-50%,-50%) rotate(${rot}deg)`;
+        const P = panelEls.current[turn]?.offsetHeight || 120;
+        const w = ghostEl.current?.offsetWidth || 200;
+        return `translate(-50%,-50%) rotate(${rot}deg) translateY(${-Math.round(P * 0.7)}px) scale(${((P * 0.62) / w).toFixed(3)})`;
+    };
     const textFace = (extra?: string) => song && <div className={'hit-card ' + (extra || '')} style={{ ['--pc' as any]: cur?.color }}>
         <div className="hit-card-cat">{cat?.icon} {cat?.name}</div>
         <div className="hit-card-title">{song.t}</div>
@@ -550,7 +625,7 @@ export function App() {
                         <div className="hit-turn" style={{ color: cur.color }}>התור של <b>{cur.name}</b></div>
                         <div className={(isAudio ? 'hit-record' : 'hit-record hit-record-card') + (drag ? ' away' : '') + (judge ? ' judged' : '')}
                             style={{ ['--pc' as any]: cur.color, boxShadow: `0 0 34px ${cur.color}66, 0 12px 32px rgba(0,0,0,0.45)` }}
-                            onPointerDown={onRecordDown} onPointerMove={onRecordMove} onPointerUp={onRecordUp} onPointerCancel={() => { dragRef.current = null; setDrag(null); }}>
+                            onPointerDown={onRecordDown} onPointerMove={onRecordMove} onPointerUp={onRecordUp} onPointerCancel={() => { dragRef.current = null; stopAutoScroll(); setDrag(null); }}>
                             {isAudio ? recordFace() : textFace()}
                         </div>
                         <div className="hit-hint-sm">{loading ? 'טוען שיר…' : isAudio ? 'הקש לשמיעה · גרור לציר שלך' : 'גרור לציר שלך'}</div>
@@ -566,7 +641,7 @@ export function App() {
                         </div>
                     </div>}
 
-                    {drag && <div className={'hit-drag-ghost' + (drag.over ? ' mini' : '') + (isAudio ? '' : ' card')} style={{ left: drag.x, top: drag.y, transform: `translate(-50%,-50%) rotate(${rot}deg) scale(${drag.over ? (isAudio ? 0.27 : 0.4) : 1})` }}>
+                    {drag && <div ref={ghostEl} className={'hit-drag-ghost' + (drag.over ? ' mini' : '') + (isAudio ? '' : ' card')} style={{ left: drag.x, top: drag.y, transform: ghostTransform() }}>
                         {isAudio ? recordFace('ghost') : textFace('ghost')}
                     </div>}
                 </>}

@@ -105,16 +105,18 @@
 .hit-panel-head { display: flex; align-items: center; gap: 10px; padding: 1px 8px; flex: none; line-height: 1.25; }
 .hit-pname { font-weight: 800; font-size: clamp(13px, calc(var(--P) * 0.115), 20px); color: var(--pc); }
 .hit-pscore { margin-inline-start: auto; font-weight: 700; font-size: clamp(12px, calc(var(--P) * 0.1), 18px); background: rgba(255,255,255,0.08); border-radius: 10px; padding: 1px 10px; }
-.hit-strip { display: flex; overflow-x: auto; overflow-y: hidden; flex: 1; min-height: 0; padding: 2px 4px; scrollbar-width: thin; touch-action: pan-x; }
+.hit-strip { position: relative; display: flex; overflow-x: auto; overflow-y: hidden; flex: 1; min-height: 0; padding: 2px 4px; scrollbar-width: thin; touch-action: pan-x; }
 .hit-strip-inner {
-    display: flex; align-items: stretch; gap: 6px;
+    /* flex: none keeps the row at its real width, so a long timeline overflows only toward
+       its end, where it can be scrolled; shrinking and centring hid cards past the start */
+    display: flex; align-items: stretch; flex: none;
     min-width: 100%; width: max-content; margin: 0 auto;
-    justify-content: space-evenly;
+    justify-content: center;
 }
 .hit-empty { color: #9aa5c4; font-size: clamp(13px, calc(var(--P) * 0.11), 18px); align-self: center; margin: 0 auto; white-space: nowrap; }
 
 /* mini card on the timeline */
-.hit-mini { flex: none; width: calc(var(--P) * 0.72); display: flex; flex-direction: column; align-items: center; gap: 2px; overflow: hidden; }
+.hit-mini { flex: none; margin: 0 3px; width: calc(var(--P) * 0.72); display: flex; flex-direction: column; align-items: center; gap: 2px; overflow: hidden; }
 .hit-mini-disc {
     position: relative;
     width: calc(var(--P) * 0.36); height: calc(var(--P) * 0.36); border-radius: 50%; flex: none;
@@ -142,12 +144,25 @@
 .hit-mini.hit-new .hit-mini-disc { border-color: #3fbf7f; box-shadow: 0 0 14px rgba(63,191,127,0.7); }
 @keyframes hitNew { 0% { transform: scale(0.2); opacity: 0; } 70% { transform: scale(1.18); opacity: 1; } 100% { transform: scale(1); } }
 
-/* drop indicator inside the strip */
-.hit-dropmark {
-    flex: none; width: 8px; border-radius: 4px; align-self: stretch;
-    background: #ffd166; box-shadow: 0 0 12px #ffd166;
-    animation: hitMark .5s ease infinite alternate;
+/* drop gap: the cards slide apart to open a card-sized space where the card will land */
+.hit-gap {
+    flex: none; width: 0; margin: 0; align-self: stretch; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 12px;
+    border: 0 dashed #ffd166;
+    transition: width .2s ease, margin .2s ease, background .2s;
 }
+.hit-gap.open {
+    width: calc(var(--P) * 0.72 + 8px); margin: 0 4px; border-width: 2px;
+    background: rgba(255,209,102,.13); box-shadow: inset 0 0 16px rgba(255,209,102,.35);
+}
+.hit-gap-disc {
+    flex: none; width: calc(var(--P) * 0.36); height: calc(var(--P) * 0.36); border-radius: 50%;
+    border: 2px dashed #ffd166; opacity: 0; transform: scale(.4); transition: opacity .2s, transform .2s;
+}
+.hit-gap.open .hit-gap-disc { opacity: 1; transform: scale(1); }
+/* at either end of the timeline the gap pulses, so the far ends read as valid places too */
+.hit-gap.open.edge { animation: hitEdge .55s ease-in-out infinite alternate; }
+@keyframes hitEdge { from { background: rgba(255,209,102,.08); } to { background: rgba(255,209,102,.3); box-shadow: inset 0 0 22px rgba(255,209,102,.6), 0 0 14px rgba(255,209,102,.5); } }
 @keyframes hitMark { from { opacity: .55; } to { opacity: 1; } }
 
 /* ---------- center ---------- */
@@ -230,7 +245,7 @@
 .hit-fs-setup { align-self: center; font-size: 14px; padding: 10px 20px; }
 
 /* drag ghost follows the finger */
-.hit-drag-ghost { position: fixed; z-index: 90; pointer-events: none; width: calc(var(--rec) * 0.83); height: calc(var(--rec) * 0.83); transition: transform 0.18s ease; }
+.hit-drag-ghost { position: fixed; z-index: 90; pointer-events: none; transform-origin: 50% 50%; width: calc(var(--rec) * 0.83); height: calc(var(--rec) * 0.83); transition: transform 0.18s ease; }
 .hit-drag-ghost .hit-vinyl { box-shadow: 0 18px 44px rgba(0,0,0,0.6); }
 .hit-drag-ghost.mini .hit-ring { opacity: 0; }
 .hit-drag-ghost.mini .hit-vinyl { box-shadow: 0 6px 18px rgba(0,0,0,0.55); }
