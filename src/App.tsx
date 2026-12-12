@@ -375,6 +375,7 @@ export function App() {
     // ---------- setup screen ----------
     if (phase === 'setup') {
         return <div className="hit-root" dir="rtl">
+            {toast && <div className="hit-toast">{toast}</div>}
             <div className="hit-setup">
                 <div className="hit-logo">Timeliner</div>
                 <div className="hit-sub">נחשו מתי זה קרה · מי שמשלים ראשון {win} כרטיסים על הציר מנצח</div>
@@ -467,11 +468,11 @@ export function App() {
     const isAudio = !!song?.u;
 
     return <div className="hit-root" dir="rtl">
-        {toast && <div className="hit-toast">{toast}</div>}
-        <div className="hit-board">
+        <div className={'hit-board n' + players.length + (axis === 'y' ? ' turn-y' : '')}>
             {players.map((p, i) => renderPanel(p, i))}
 
             <div className="hit-center">
+                {toast && <div className="hit-toast in-game" style={{ transform: `translate(-50%,-50%) rotate(${rot}deg) translateY(calc(var(--rec) * -0.5 - 4.2em))` }}>{toast}</div>}
                 <button type="button" className="hit-fs-btn" onClick={toggleFs}>{fs ? 'יציאה ממסך מלא' : 'מסך מלא'}</button>
                 {phase !== 'gameover' && cur && <>
                     <div className="hit-stack" style={{ transform: `rotate(${rot}deg)` }}>
@@ -486,7 +487,7 @@ export function App() {
 
                     {judge && <div className={'hit-judge ' + (judge.ok ? 'ok' : 'bad')} onClick={advance}>
                         {!judge.ok && <div className={'hit-shatter' + (judge.song.u ? '' : ' card')} style={{ left: judge.x, top: judge.y }}><div className="hit-half left" /><div className="hit-half right" /></div>}
-                        <div className="hit-judge-face" style={{ transform: `rotate(${rot}deg)` }}>
+                        <div className="hit-judge-face" style={{ transform: `translate(-50%,-50%) rotate(${rot}deg)` }}>
                             {judge.ok
                                 ? <div className="hit-chip-ok">✔ נכון! · {judge.song.y}</div>
                                 : <div className="hit-chip-bad">✖ לא נכון · {judge.song.y}<br /><span>{judge.song.t}{judge.song.a ? ' · ' + judge.song.a : ''}</span></div>}

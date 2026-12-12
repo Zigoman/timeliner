@@ -1,5 +1,10 @@
 .hit-root {
-    position: relative; width: 100vw; height: 100vh;
+    /* ---- sizing system: everything on the board derives from these ---- */
+    --W: 100vw;
+    --H: 100vh;
+    /* thickness of a player's timeline panel */
+    --P: clamp(96px, 17vmin, 170px);
+    position: relative; width: var(--W); height: var(--H);
     background: radial-gradient(1200px 800px at 50% 40%, #1d2540 0%, #12172b 60%, #0c1020 100%);
     color: #eef1f8;
     font-family: inherit;
@@ -8,11 +13,13 @@
     -webkit-user-select: none;
     touch-action: manipulation;
 }
+/* dynamic viewport height: ignores the mobile browser's address bar */
+@supports (height: 100dvh) { .hit-root { --H: 100dvh; } }
 
 /* ---------- setup ---------- */
-.hit-setup { max-width: 480px; margin: 0 auto; padding: 40px 24px; display: flex; flex-direction: column; gap: 14px; text-align: center; }
+.hit-setup { max-width: 520px; height: 100%; overflow-y: auto; box-sizing: border-box; margin: 0 auto; padding: clamp(16px, 5vh, 40px) 20px; touch-action: pan-y; display: flex; flex-direction: column; gap: 14px; text-align: center; }
 .hit-logo {
-    font-size: 44px; font-weight: 900; letter-spacing: 1px;
+    font-size: clamp(34px, 7vmin, 56px); font-weight: 900; letter-spacing: 1px;
     background: linear-gradient(90deg, #ff5fd2, #4fd8ff, #ffd166); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .hit-sub { color: #aab3cc; font-size: 15px; margin-bottom: 8px; }
@@ -41,14 +48,34 @@
 .hit-hint { color: #8892ad; font-size: 13px; line-height: 1.5; margin-top: 8px; }
 
 /* ---------- board ---------- */
-.hit-board { position: absolute; inset: 0; }
+.hit-board {
+    position: absolute; inset: 0;
+    --bot: var(--P);
+    --top: var(--P);
+    --side: var(--P);
+    /* the free area in the middle, and the size of the record/card in it */
+    --cw: calc(var(--W) - 2 * var(--side));
+    --ch: calc(var(--H) - var(--top) - var(--bot));
+    --C: min(var(--cw), var(--ch));
+    /* the middle area as seen by the player whose turn it is (width = across their view) */
+    --aw: var(--cw);
+    --ah: var(--ch);
+    --rec: clamp(90px, min(calc(var(--aw) * 0.5), calc(var(--ah) * 0.6)), 320px);
+    --cardw: min(calc(var(--aw) * 0.8), calc(var(--rec) * 1.6));
+    --cardh: calc(var(--rec) * 0.8);
+}
+.hit-board.turn-y { --aw: var(--ch); --ah: var(--cw); }
+.hit-board.n2 { --side: 0px; }
+.hit-board.n3 { --top: 0px; }
+
 .hit-panel {
-    position: absolute; display: flex; flex-direction: column;
+    position: absolute; display: flex; flex-direction: column; box-sizing: border-box;
     background: rgba(255,255,255,0.03);
-    border: 2px solid transparent; border-radius: 14px; padding: 6px;
+    border: 2px solid transparent; border-radius: 14px; padding: 4px;
     transition: opacity .4s, filter .4s, box-shadow .4s, border-color .4s, background .4s;
 }
 .hit-panel.active {
+    z-index: 2;
     border-color: var(--pc);
     box-shadow: 0 0 26px color-mix(in srgb, var(--pc) 80%, transparent), inset 0 0 18px color-mix(in srgb, var(--pc) 25%, transparent);
     background: color-mix(in srgb, var(--pc) 16%, rgba(255,255,255,0.03));
@@ -58,50 +85,59 @@
     background: color-mix(in srgb, var(--pc) 26%, rgba(255,255,255,0.05));
     box-shadow: 0 0 40px color-mix(in srgb, var(--pc) 90%, transparent), inset 0 0 26px color-mix(in srgb, var(--pc) 40%, transparent);
 }
-.hit-panel.dim { opacity: 0.38; filter: saturate(0.35) brightness(0.65); }
+.hit-panel.dim { opacity: 0.45; filter: saturate(0.35) brightness(0.7); }
 @keyframes hitPulse {
     0%, 100% { box-shadow: 0 0 22px color-mix(in srgb, var(--pc) 65%, transparent), inset 0 0 14px color-mix(in srgb, var(--pc) 20%, transparent); }
     50% { box-shadow: 0 0 36px color-mix(in srgb, var(--pc) 90%, transparent), inset 0 0 22px color-mix(in srgb, var(--pc) 32%, transparent); }
 }
-.hit-panel-bottom { left: 0; right: 0; bottom: 0; height: 132px; }
-.hit-panel-top { left: 0; right: 0; top: 0; height: 132px; transform: rotate(180deg); }
-.hit-panel-left { left: 0; top: 0; width: 100vh; height: 132px; transform-origin: 0 0; transform: rotate(90deg) translateY(-132px); }
-.hit-panel-right { left: 0; top: 0; width: 100vh; height: 132px; transform-origin: 0 0; transform: translate(calc(100vw - 132px), 100vh) rotate(-90deg); }
+/* Every panel is laid out as a horizontal strip of thickness --P and rotated so that its text
+   faces the player sitting on that side. Top and bottom span the full width; the side panels
+   fill the height between them, so the corners never overlap. */
+.hit-panel-bottom { left: 0; right: 0; bottom: 0; height: var(--P); }
+.hit-panel-top { left: 0; right: 0; top: 0; height: var(--P); transform: rotate(180deg); }
+.hit-panel-left, .hit-panel-right {
+    left: 0; top: 0; height: var(--P); transform-origin: 0 0;
+    width: calc(var(--H) - var(--top) - var(--bot));
+}
+.hit-panel-left { transform: translate(0, var(--top)) rotate(90deg) translateY(calc(-1 * var(--P))); }
+.hit-panel-right { transform: translate(calc(var(--W) - var(--P)), calc(var(--H) - var(--bot))) rotate(-90deg); }
 
-.hit-panel-head { display: flex; align-items: center; gap: 10px; padding: 2px 8px; flex: none; }
-.hit-pname { font-weight: 800; font-size: 16px; color: var(--pc); }
-.hit-pscore { margin-inline-start: auto; font-weight: 700; font-size: 14px; background: rgba(255,255,255,0.08); border-radius: 10px; padding: 2px 10px; }
-.hit-strip { display: flex; overflow-x: auto; overflow-y: hidden; flex: 1; padding: 4px 6px; scrollbar-width: thin; }
+.hit-panel-head { display: flex; align-items: center; gap: 10px; padding: 1px 8px; flex: none; line-height: 1.25; }
+.hit-pname { font-weight: 800; font-size: clamp(13px, calc(var(--P) * 0.115), 20px); color: var(--pc); }
+.hit-pscore { margin-inline-start: auto; font-weight: 700; font-size: clamp(12px, calc(var(--P) * 0.1), 18px); background: rgba(255,255,255,0.08); border-radius: 10px; padding: 1px 10px; }
+.hit-strip { display: flex; overflow-x: auto; overflow-y: hidden; flex: 1; min-height: 0; padding: 2px 4px; scrollbar-width: thin; touch-action: pan-x; }
 .hit-strip-inner {
     display: flex; align-items: stretch; gap: 6px;
     min-width: 100%; width: max-content; margin: 0 auto;
     justify-content: space-evenly;
 }
-.hit-empty { color: #9aa5c4; font-size: 14px; align-self: center; margin: 0 auto; white-space: nowrap; }
+.hit-empty { color: #9aa5c4; font-size: clamp(13px, calc(var(--P) * 0.11), 18px); align-self: center; margin: 0 auto; white-space: nowrap; }
 
-/* mini record on the timeline */
-.hit-mini { flex: none; width: 88px; display: flex; flex-direction: column; align-items: center; gap: 2px; overflow: hidden; }
+/* mini card on the timeline */
+.hit-mini { flex: none; width: calc(var(--P) * 0.72); display: flex; flex-direction: column; align-items: center; gap: 2px; overflow: hidden; }
 .hit-mini-disc {
     position: relative;
-    width: 60px; height: 60px; border-radius: 50%; flex: none;
+    width: calc(var(--P) * 0.36); height: calc(var(--P) * 0.36); border-radius: 50%; flex: none;
     background: repeating-radial-gradient(circle at 50% 50%, #101018 0px, #101018 2px, #1e1e2a 3px, #1e1e2a 5px);
     border: 2px solid #3a4568;
     display: flex; align-items: center; justify-content: center;
 }
 .hit-mini-disc::before {
-    content: ''; position: absolute; z-index: 0; width: 40px; height: 40px; border-radius: 50%;
+    content: ''; position: absolute; z-index: 0; width: 72%; height: 72%; border-radius: 50%;
     background: #ffd166;
 }
 .hit-mini-disc span {
     position: absolute; z-index: 1; inset: 0;
-    color: #101018; font-weight: 900; font-size: 15px;
+    color: #101018; font-weight: 900; font-size: clamp(12px, calc(var(--P) * 0.105), 18px);
     width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
     -webkit-text-stroke: 1.5px #ffd166;
     paint-order: stroke fill;
     text-shadow: 0 1px 2px rgba(0,0,0,0.9);
 }
-.hit-mini-title { font-size: 9px; color: #dfe4f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 86px; }
-.hit-mini-artist { font-size: 8px; color: #8b95b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 86px; }
+.hit-mini-title { font-size: clamp(10px, calc(var(--P) * 0.078), 14px); line-height: 1.15; color: #dfe4f2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.hit-mini-artist { font-size: clamp(9px, calc(var(--P) * 0.068), 12px); line-height: 1.15; color: #8b95b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+/* timeline cards without a second line get two lines of title */
+.hit-mini.txt .hit-mini-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; text-align: center; }
 .hit-mini.hit-new { animation: hitNew .55s ease; }
 .hit-mini.hit-new .hit-mini-disc { border-color: #3fbf7f; box-shadow: 0 0 14px rgba(63,191,127,0.7); }
 @keyframes hitNew { 0% { transform: scale(0.2); opacity: 0; } 70% { transform: scale(1.18); opacity: 1; } 100% { transform: scale(1); } }
@@ -116,18 +152,20 @@
 
 /* ---------- center ---------- */
 .hit-center {
-    position: absolute; inset: 136px;
+    position: absolute;
+    top: var(--top); bottom: var(--bot); left: var(--side); right: var(--side);
     display: flex; align-items: center; justify-content: center;
 }
 .hit-stack {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: calc(var(--rec) * 0.055);
     transition: transform .55s ease;
 }
-.hit-turn { font-size: 22px; font-weight: 600; }
+.hit-turn { font-size: clamp(15px, calc(var(--rec) * 0.09), 28px); font-weight: 600; white-space: nowrap; }
 .hit-turn b { font-weight: 900; }
 
 .hit-record {
-    width: 240px; height: 240px; border-radius: 50%;
+    width: var(--rec); height: var(--rec); border-radius: 50%;
     position: relative; cursor: grab;
     display: flex; align-items: center; justify-content: center;
     transition: opacity .2s, box-shadow .4s;
@@ -139,7 +177,7 @@
 
 .hit-vwrap { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 .hit-vinyl {
-    width: 240px; height: 240px; border-radius: 50%; position: relative;
+    width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; position: relative;
     background: repeating-radial-gradient(circle at 50% 50%, #0d0d14 0px, #0d0d14 4px, #1c1c28 5px, #1c1c28 8px);
     border: 4px solid #333a55;
     display: flex; align-items: center; justify-content: center;
@@ -147,10 +185,10 @@
 }
 @keyframes hitSpin { to { transform: rotate(360deg); } }
 .hit-vinyl-hole {
-    width: 84px; height: 84px; border-radius: 50%;
-    background: var(--pc, #ffd166); border: 8px solid #0c1020;
+    width: 35%; height: 35%; border-radius: 50%; box-sizing: border-box;
+    background: var(--pc, #ffd166); border: calc(var(--rec) * 0.033) solid #0c1020;
     display: flex; align-items: center; justify-content: center;
-    color: #10152a; font-size: 26px; font-weight: 900;
+    color: #10152a; font-size: calc(var(--rec) * 0.11); font-weight: 900;
     animation: hitSpinRev 6s linear infinite;
 }
 @keyframes hitSpinRev { to { transform: rotate(-360deg); } }
@@ -159,87 +197,82 @@
 .hit-ring-bg { stroke: rgba(255,255,255,0.10); }
 .hit-ring-fg { stroke: #ffd166; transition: stroke-dashoffset 0.2s linear; stroke-linecap: round; }
 
-.hit-hint-sm { color: #aab3cc; font-size: 14px; }
+.hit-hint-sm { color: #aab3cc; font-size: clamp(12px, calc(var(--rec) * 0.058), 18px); white-space: nowrap; }
 
 /* text card (non-audio categories) */
-.hit-record.hit-record-card { width: 290px; height: 190px; border-radius: 22px; }
+.hit-record.hit-record-card { width: var(--cardw); height: var(--cardh); border-radius: 22px; }
 .hit-card {
     position: relative; width: 100%; height: 100%; box-sizing: border-box;
-    border-radius: 22px; padding: 28px 18px 46px;
+    border-radius: 22px; padding: calc(var(--rec) * 0.12) calc(var(--rec) * 0.07) calc(var(--rec) * 0.19);
     background: linear-gradient(160deg, #26304f 0%, #1a2038 100%);
     border: 3px solid var(--pc, #4f8ef7);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
     text-align: center; overflow: hidden;
 }
-.hit-card-cat { position: absolute; top: 10px; inset-inline: 0; font-size: 12px; color: #aab3cc; font-weight: 700; }
-.hit-card-title { font-size: 21px; font-weight: 800; line-height: 1.25; color: #fff; }
-.hit-card-sub { font-size: 14px; color: #c6cde2; }
+.hit-card-cat { position: absolute; top: calc(var(--rec) * 0.035); inset-inline: 0; font-size: clamp(10px, calc(var(--rec) * 0.05), 15px); color: #aab3cc; font-weight: 700; }
+.hit-card-title { font-size: clamp(14px, calc(var(--rec) * 0.1), 36px); font-weight: 800; line-height: 1.25; color: #fff; }
+.hit-card-sub { font-size: clamp(11px, calc(var(--rec) * 0.065), 22px); color: #c6cde2; }
 .hit-card-year {
-    position: absolute; bottom: 8px; inset-inline: 0; margin: 0 auto; width: 34px; height: 34px; border-radius: 50%;
-    background: #ffd166; color: #10152a; font-weight: 900; font-size: 20px;
+    position: absolute; bottom: calc(var(--rec) * 0.035); inset-inline: 0; margin: 0 auto;
+    width: calc(var(--rec) * 0.14); height: calc(var(--rec) * 0.14); border-radius: 50%;
+    background: #ffd166; color: #10152a; font-weight: 900; font-size: calc(var(--rec) * 0.08);
     display: flex; align-items: center; justify-content: center;
 }
-.hit-drag-ghost.card { width: 290px; height: 190px; }
-.hit-drag-ghost.card .hit-card { box-shadow: 0 18px 44px rgba(0,0,0,0.6); }
-.hit-shatter.card { width: 290px; height: 190px; }
-.hit-shatter.card .hit-half { border-radius: 22px; background: linear-gradient(160deg, #26304f 0%, #1a2038 100%); border-color: #f76b6b; }
-
-/* category picker */
-.hit-cats { flex-wrap: wrap; gap: 8px; }
-.hit-cat { font-size: 15px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px; }
-.hit-cat-icon { font-size: 18px; }
-
-/* timeline cards without a second line get two lines of title */
-.hit-mini.txt .hit-mini-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; text-align: center; }
 
 /* fullscreen toggle */
 .hit-fs-btn {
-    position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 65;
-    padding: 6px 16px; border-radius: 16px; border: 1px solid #3a4568;
-    background: rgba(29,37,64,0.88); color: #ccd3e8; font-size: 13px; font-weight: 700; cursor: pointer;
+    position: absolute; top: 8px; left: 8px; z-index: 65;
+    padding: 6px 14px; border-radius: 16px; border: 1px solid #3a4568;
+    background: rgba(29,37,64,0.88); color: #ccd3e8; font-size: clamp(12px, 1.8vmin, 15px); font-weight: 700; cursor: pointer;
     white-space: nowrap;
 }
-.hit-fs-btn:active { transform: translateX(-50%) scale(0.96); }
+.hit-fs-btn:active { transform: scale(0.96); }
 .hit-fs-setup { align-self: center; font-size: 14px; padding: 10px 20px; }
 
 /* drag ghost follows the finger */
-.hit-drag-ghost { position: fixed; z-index: 90; pointer-events: none; width: 200px; height: 200px; transition: transform 0.18s ease; }
-.hit-drag-ghost .hit-vinyl { width: 200px; height: 200px; box-shadow: 0 18px 44px rgba(0,0,0,0.6); }
-.hit-drag-ghost .hit-vinyl-hole { width: 70px; height: 70px; }
+.hit-drag-ghost { position: fixed; z-index: 90; pointer-events: none; width: calc(var(--rec) * 0.83); height: calc(var(--rec) * 0.83); transition: transform 0.18s ease; }
+.hit-drag-ghost .hit-vinyl { box-shadow: 0 18px 44px rgba(0,0,0,0.6); }
 .hit-drag-ghost.mini .hit-ring { opacity: 0; }
 .hit-drag-ghost.mini .hit-vinyl { box-shadow: 0 6px 18px rgba(0,0,0,0.55); }
+.hit-drag-ghost.card { width: var(--cardw); height: var(--cardh); }
+.hit-drag-ghost.card .hit-card { box-shadow: 0 18px 44px rgba(0,0,0,0.6); }
 
-/* judge overlay */
+/* judge overlay: its face is a square over the middle area, turned to the current player */
 .hit-judge { position: fixed; inset: 0; z-index: 80; }
-.hit-judge-face { position: absolute; inset: 0; }
+.hit-judge-face {
+    position: absolute; width: var(--C); height: var(--C);
+    left: calc(var(--side) + var(--cw) / 2); top: calc(var(--top) + var(--ch) / 2);
+}
+.hit-chip-ok, .hit-chip-bad {
+    position: absolute; left: 50%; top: 45%; box-sizing: border-box;
+    width: max-content; max-width: calc(var(--C) - 12px);
+    font-weight: 900; padding: 0.5em 1em; border-radius: 18px; text-align: center;
+    animation: hitPopC 0.5s ease forwards;
+}
 .hit-chip-ok {
-    position: absolute; left: 50%; top: 42%;
     background: rgba(16,60,40,0.92); border: 2px solid #3fbf7f; color: #7ce8b3;
-    font-size: 24px; font-weight: 900; padding: 12px 24px; border-radius: 18px;
+    font-size: clamp(18px, calc(var(--rec) * 0.1), 30px);
     box-shadow: 0 0 30px rgba(63,191,127,0.55); white-space: nowrap;
-    animation: hitPopC 0.5s ease;
 }
 .hit-chip-bad {
-    position: absolute; left: 50%; top: 42%;
     background: rgba(70,18,24,0.92); border: 2px solid #f76b6b; color: #ffabab;
-    font-size: 22px; font-weight: 900; padding: 12px 24px; border-radius: 18px; text-align: center;
-    box-shadow: 0 0 30px rgba(247,107,107,0.5); white-space: nowrap;
-    animation: hitPopC 0.5s ease;
+    font-size: clamp(17px, calc(var(--rec) * 0.092), 28px);
+    box-shadow: 0 0 30px rgba(247,107,107,0.5);
 }
-.hit-chip-bad span { font-size: 14px; font-weight: 600; color: #e8c9c9; }
+.hit-chip-bad span { font-size: 0.62em; font-weight: 600; color: #e8c9c9; }
 @keyframes hitPopC {
     0% { transform: translate(-50%,-50%) scale(0.3); }
     70% { transform: translate(-50%,-50%) scale(1.15); }
     100% { transform: translate(-50%,-50%) scale(1); }
 }
 .hit-next-hint {
-    position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
-    color: #8892ad; font-size: 13px;
+    position: absolute; bottom: 4%; left: 50%; transform: translateX(-50%);
+    color: #8892ad; font-size: clamp(12px, calc(var(--rec) * 0.055), 16px); white-space: nowrap;
 }
 @keyframes hitPop { 0% { transform: scale(0.3); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
 
-/* shatter: two half records fall apart */
-.hit-shatter { position: absolute; transform: translate(-50%, -50%); width: 200px; height: 200px; }
+/* shatter: two halves fall apart */
+.hit-shatter { position: absolute; transform: translate(-50%, -50%); width: calc(var(--rec) * 0.83); height: calc(var(--rec) * 0.83); }
 .hit-half {
     position: absolute; inset: 0; border-radius: 50%;
     background: repeating-radial-gradient(circle at 50% 50%, #0d0d14 0px, #0d0d14 4px, #1c1c28 5px, #1c1c28 8px);
@@ -249,41 +282,32 @@
 .hit-half.right { clip-path: polygon(52% 0, 100% 0, 100% 100%, 44% 100%); animation: hitBreakR 0.9s ease-in forwards; }
 @keyframes hitBreakL { to { transform: translate(-90px, 150px) rotate(-55deg); opacity: 0; } }
 @keyframes hitBreakR { to { transform: translate(90px, 150px) rotate(55deg); opacity: 0; } }
+.hit-shatter.card { width: var(--cardw); height: var(--cardh); }
+.hit-shatter.card .hit-half { border-radius: 22px; background: linear-gradient(160deg, #26304f 0%, #1a2038 100%); border-color: #f76b6b; }
 
+/* toast: on the setup screen at the top; in game, above the card, facing the current player */
 .hit-toast {
     position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 100;
-    background: #2a3560; border: 1px solid #4a567d; padding: 8px 18px; border-radius: 20px; font-size: 14px;
+    background: #2a3560; border: 1px solid #4a567d; padding: 8px 18px; border-radius: 20px;
+    font-size: clamp(13px, 2vmin, 17px); white-space: nowrap;
 }
+.hit-toast.in-game { top: 50%; transition: transform .55s ease; }
+
+/* category picker */
+.hit-cats { flex-wrap: wrap; gap: 8px; }
+.hit-cat { font-size: 15px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px; }
+.hit-cat-icon { font-size: 18px; }
 
 /* ---------- win ---------- */
 .hit-win { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
-.hit-win-trophy { font-size: 72px; animation: hitPop 0.6s ease; }
-.hit-win-name { font-size: 40px; font-weight: 900; }
-.hit-win-sub { color: #aab3cc; font-size: 16px; margin-bottom: 8px; }
+.hit-win-trophy { font-size: clamp(48px, 10vmin, 96px); animation: hitPop 0.6s ease; }
+.hit-win-name { font-size: clamp(28px, 6vmin, 52px); font-weight: 900; }
+.hit-win-sub { color: #aab3cc; font-size: clamp(14px, 2.2vmin, 20px); margin-bottom: 8px; }
 .hit-btn {
     padding: 12px 18px; border-radius: 14px; border: 1px solid #3a4568; background: #1d2540; color: #dfe4f2;
     font-size: 16px; font-weight: 700; cursor: pointer;
 }
 .hit-btn.primary { background: linear-gradient(135deg, #4f8ef7, #7a5af5); border: 0; color: #fff; }
 .hit-btn.big { font-size: 19px; padding: 14px 26px; }
-
-/* tight landscape */
-@media (max-height: 620px) {
-    .hit-panel-bottom, .hit-panel-top { height: 108px; }
-    .hit-panel-left { transform: rotate(90deg) translateY(-108px); height: 108px; }
-    .hit-panel-right { transform: translate(calc(100vw - 108px), 100vh) rotate(-90deg); height: 108px; }
-    .hit-center { inset: 112px; }
-    .hit-record { width: 190px; height: 190px; }
-    .hit-record .hit-vinyl { width: 190px; height: 190px; }
-    .hit-record .hit-vinyl-hole { width: 64px; height: 64px; font-size: 20px; }
-    .hit-mini { width: 78px; }
-    .hit-mini-disc { width: 48px; height: 48px; }
-    .hit-mini-disc::before { width: 31px; height: 31px; }
-    .hit-mini-disc span { font-size: 11px; -webkit-text-stroke: 1px #ffd166; }
-    .hit-turn { font-size: 18px; }
-    .hit-shatter { width: 150px; height: 150px; }
-    .hit-record.hit-record-card { width: 250px; height: 160px; }
-    .hit-card-title { font-size: 18px; }
-}
 
 body { margin: 0; }
