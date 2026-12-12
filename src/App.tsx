@@ -33,7 +33,7 @@ class AudioEngine {
             const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
             this.ctx = new AC();
         }
-        return this.ctx;
+        return this.ctx!;
     }
     async load(url: string) {
         const ctx = this.ensure();
