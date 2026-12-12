@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SONGS, Song } from './songs';
-import { isCorrectPlacement } from './rules';
+import { CATEGORIES, Item } from './categories';
 
-type Placed = { t: string; a: string; y: number };
+/** A card in the deck: an item plus the id of its category. */
+type Card = Item & { c: string };
+
+type Placed = { t: string; a?: string; y: number };
 type Player = { name: string; color: string; cards: Placed[] };
 type Phase = 'setup' | 'turn' | 'judge' | 'gameover';
 type Side = 'bottom' | 'top' | 'left' | 'right';
-type Judge = { ok: boolean; song: Song; x: number; y: number; slot: number };
+type Judge = { ok: boolean; song: Card; x: number; y: number; slot: number };
 
 const COLORS = ['#4f8ef7', '#3fbf7f', '#f76b6b', '#f7c948'];
 const DEFAULT_WIN = 12;
@@ -21,6 +23,9 @@ const SIDE_ARR: Side[] = ['bottom', 'left', 'top', 'right'];
 const SIDE_ROT: Record<Side, number> = { bottom: 0, right: -90, top: 180, left: 90 };
 const MAXLISTEN = 30;
 const JUDGE_MS = 3400;
+const MAX_LOAD_FAILS = 4;
+const ALL_CATS = CATEGORIES.map(c => c.id);
+const catOf = (id: string) => CATEGORIES.find(c => c.id === id);
 
 class AudioEngine {
     ctx: AudioContext | null = null;
@@ -38,17 +43,6 @@ class AudioEngine {
     }
     async load(url: string) {
         const ctx = this.ensure();
-        if (url.startsWith('demo:')) {
-            const offline = new OfflineAudioContext(1, 5 * 44100, 44100);
-            const oscillator = offline.createOscillator();
-            const gain = offline.createGain();
-            oscillator.frequency.value = 180 + Number(url.slice(5)) * 13;
-            gain.gain.value = 0.08;
-            oscillator.connect(gain); gain.connect(offline.destination);
-            oscillator.start(); oscillator.stop(5);
-            this.buffer = await offline.startRendering();
-            return;
-        }
         const res = await fetch(url);
         if (!res.ok) throw new Error('http ' + res.status);
         const ab = await res.arrayBuffer();
@@ -89,14 +83,24 @@ function shuffled<T>(arr: T[]): T[] {
     return a;
 }
 
+function buildDeck(cats: string[], noAudio: boolean): Card[] {
+    const cards: Card[] = [];
+    for (const c of CATEGORIES) {
+        if (!cats.includes(c.id)) continue;
+        for (const it of c.items) if (!(noAudio && it.u)) cards.push({ ...it, c: c.id });
+    }
+    return shuffled(cards);
+}
+
 export function App() {
     const [phase, setPhase] = useState<Phase>('setup');
     const [count, setCount] = useState(4);
     const [win, setWin] = useState(DEFAULT_WIN);
+    const [cats, setCats] = useState<string[]>(ALL_CATS);
     const [names, setNames] = useState<string[]>(['שחקן 1', 'שחקן 2', 'שחקן 3', 'שחקן 4']);
     const [players, setPlayers] = useState<Player[]>([]);
     const [turn, setTurn] = useState(0);
-    const [song, setSong] = useState<Song | null>(null);
+    const [song, setSong] = useState<Card | null>(null);
     const [judge, setJudge] = useState<Judge | null>(null);
     const [winner, setWinner] = useState<Player | null>(null);
     const [tick, setTick] = useState(0);
@@ -106,8 +110,12 @@ export function App() {
     const [fs, setFs] = useState(false);
 
     const engine = useRef(new AudioEngine());
-    const deck = useRef<Song[]>([]);
+    const deck = useRef<Card[]>([]);
     const deckIdx = useRef(0);
+    const deckCats = useRef<string[]>(ALL_CATS);
+    const noAudio = useRef(false);   // set when audio keeps failing to load
+    const failStreak = useRef(0);
+    const loadId = useRef(0);        // ignore loads that finish after the turn moved on
     const cardEls = useRef<Record<string, HTMLElement | null>>({});
     const stripEls = useRef<Record<number, HTMLElement | null>>({});
     const panelEls = useRef<Record<number, HTMLElement | null>>({});
@@ -119,24 +127,56 @@ export function App() {
     const curSide: Side = sides[turn] || 'bottom';
     const elapsed = engine.current.elapsed();
 
-    const nextSong = (): Song => {
-        if (deckIdx.current >= deck.current.length) { deck.current = shuffled(SONGS); deckIdx.current = 0; }
-        return deck.current[deckIdx.current++];
+    const resetDeck = (cs: string[]) => {
+        deckCats.current = cs;
+        deck.current = buildDeck(cs, noAudio.current);
+        deckIdx.current = 0;
+    };
+
+    const nextCard = (): Card | null => {
+        if (deckIdx.current >= deck.current.length) resetDeck(deckCats.current);
+        return deck.current[deckIdx.current++] || null;
+    };
+
+    const showToast = (msg: string, ms = 2500) => {
+        setToast(msg);
+        setTimeout(() => setToast(t => (t === msg ? '' : t)), ms);
     };
 
     const startTurn = () => {
-        const s = nextSong();
-        setSong(s);
+        const s = nextCard();
+        const id = ++loadId.current;
         setJudge(null);
         setDrag(null);
         engine.current.reset();
+        if (!s) { setPhase('setup'); showToast('אין כרטיסים לשחק, בחרו קטגוריה אחרת', 4000); return; }
+        setSong(s);
         setPhase('turn');
+        if (!s.u) { setLoading(false); return; }
         setLoading(true);
-        engine.current.load(s.u).then(() => setLoading(false)).catch(() => {
+        engine.current.load(s.u).then(() => {
+            if (id !== loadId.current) return;
+            failStreak.current = 0;
             setLoading(false);
-            engine.current.reset();
-            setPhase('setup');
-            window.alert('קובץ השמע לא נטען. בדקו את הקטלוג המקומי ונסו שוב.');
+        }).catch(() => {
+            if (id !== loadId.current) return;
+            setLoading(false);
+            if (++failStreak.current < MAX_LOAD_FAILS) {
+                showToast('השיר לא נטען, מדלגים לשיר אחר');
+                startTurn();
+                return;
+            }
+            // audio is unreachable (offline, or the preview links died): stop trying
+            failStreak.current = 0;
+            noAudio.current = true;
+            resetDeck(deckCats.current);
+            if (deck.current.length) {
+                showToast('השירים לא נטענים, ממשיכים בלי מוזיקה', 4000);
+                startTurn();
+            } else {
+                setPhase('setup');
+                showToast('השירים לא נטענים. בדקו את החיבור או בחרו קטגוריה אחרת', 5000);
+            }
         });
     };
 
@@ -149,13 +189,14 @@ export function App() {
         setPlayers(ps);
         setTurn(0);
         setWinner(null);
-        deck.current = shuffled(SONGS);
-        deckIdx.current = 0;
+        noAudio.current = false;
+        failStreak.current = 0;
+        resetDeck(cats);
         engine.current.ensure();
         startTurn();
     };
 
-    // Restore a game carried into a separate fullscreen tab.
+    // restore a game carried over from the embedded viewer's fullscreen button
     useEffect(() => {
         const m = /restore=([A-Za-z0-9_-]+)/.exec(window.location.hash);
         if (!m) return;
@@ -168,8 +209,9 @@ export function App() {
                 setPlayers(data.players);
                 setTurn(typeof data.turn === 'number' ? data.turn : 0);
                 setWinner(null);
-                deck.current = shuffled(SONGS);
-                deckIdx.current = 0;
+                const cs = Array.isArray(data.cats) && data.cats.length ? data.cats : ALL_CATS;
+                setCats(cs);
+                resetDeck(cs);
                 startTurn();
             }
         } catch {}
@@ -211,7 +253,7 @@ export function App() {
         let href = window.location.href;
         if (players.length >= 2 && phase !== 'setup') {
             try {
-                const snap = { count, names, players, turn, win };
+                const snap = { count, names, players, turn, win, cats };
                 const payload = btoa(unescape(encodeURIComponent(JSON.stringify(snap))))
                     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
                 href = href.includes('#/')
@@ -284,7 +326,7 @@ export function App() {
         const d = dragRef.current;
         if (!d || d.id !== e.pointerId) return;
         if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 10) return;
-        if (!d.moved) { d.moved = true; engine.current.pause(); setTick(t => t + 1); }
+        if (!d.moved) { d.moved = true; if (song?.u) engine.current.pause(); setTick(t => t + 1); }
         const { slot, over } = computeDrop(e.clientX, e.clientY);
         setDrag({ x: e.clientX, y: e.clientY, slot, over });
     };
@@ -293,7 +335,7 @@ export function App() {
         const d = dragRef.current;
         dragRef.current = null;
         if (!d) return;
-        if (!d.moved) { togglePlay(); return; }
+        if (!d.moved) { if (song?.u) togglePlay(); return; }
         const { slot, over } = computeDrop(e.clientX, e.clientY);
         if (over && slot !== null && song && cur) {
             placeSong(slot, e.clientX, e.clientY);
@@ -302,7 +344,7 @@ export function App() {
     };
 
     const togglePlay = () => {
-        if (loading || !song) return;
+        if (loading || !song || !song.u) return;
         if (engine.current.playing) { engine.current.pause(); }
         else { engine.current.play(() => setTick(t => t + 1)); }
         setTick(t => t + 1);
@@ -312,7 +354,9 @@ export function App() {
         if (!song || !cur) return;
         engine.current.reset();
         const cards = cur.cards;
-        const ok = isCorrectPlacement(cards.map(c => c.y), song.y, slot);
+        const left = slot > 0 ? cards[slot - 1].y : -Infinity;
+        const right = slot < cards.length ? cards[slot].y : Infinity;
+        const ok = song.y >= left && song.y <= right;
         let won = false;
         if (ok) {
             const nc = cards.slice();
@@ -331,10 +375,19 @@ export function App() {
     // ---------- setup screen ----------
     if (phase === 'setup') {
         return <div className="hit-root" dir="rtl">
+            {toast && <div className="hit-toast">{toast}</div>}
             <div className="hit-setup">
                 <div className="hit-logo">Timeliner</div>
-                <div className="hit-demo-note">{SONGS[0]?.u.startsWith('demo:') ? 'הדגמה טכנית בלבד: צלילים סינתטיים, לא שירים אמיתיים' : 'קטלוג שמע מקומי'}</div>
-                <div className="hit-sub">נחשו מתי יצא השיר · מי שמשלים ראשון {win} תקליטים מנצח</div>
+                <div className="hit-sub">נחשו מתי זה קרה · מי שמשלים ראשון {win} כרטיסים על הציר מנצח</div>
+                <div className="hit-setup-row hit-cats">
+                    {CATEGORIES.map(c => {
+                        const on = cats.includes(c.id);
+                        return <button key={c.id} type="button" className={'hit-chip hit-cat' + (on ? ' on' : '')}
+                            onClick={() => setCats(cs => on ? (cs.length > 1 ? cs.filter(x => x !== c.id) : cs) : [...cs, c.id])}>
+                            <span className="hit-cat-icon">{c.icon}</span>{c.name}
+                        </button>;
+                    })}
+                </div>
                 <div className="hit-setup-row">
                     <span>מספר שחקנים:</span>
                     {[2, 3, 4].map(n => <button key={n} type="button" className={'hit-chip' + (count === n ? ' on' : '')} onClick={() => setCount(n)}>{n}</button>)}
@@ -356,7 +409,7 @@ export function App() {
                 ))}
                 <button type="button" className="hit-big-btn" onClick={startGame}>התחילו משחק</button>
                 <button type="button" className="hit-btn hit-fs-setup" onClick={toggleFs}>{fs ? 'יציאה ממסך מלא' : 'מסך מלא'}</button>
-                <div className="hit-hint">שמו את הטאבלט באמצע, כל שחקן בצד שלו. הקשה על התקליט משמיעה את השיר, וגרירה שלו לציר הזמן שלך משבצת אותו לפי השנה.</div>
+                <div className="hit-hint">שמו את הטאבלט באמצע, כל שחקן בצד שלו. בכל תור מופיע כרטיס (בקטגוריית המוזיקה – תקליט שמתנגן בהקשה). גוררים אותו למקום הנכון בציר הזמן שלכם לפי השנה.</div>
             </div>
         </div>;
     }
@@ -379,14 +432,14 @@ export function App() {
                     {slot === 0 && <div className="hit-dropmark" />}
                     {p.cards.map((c, ci) => <React.Fragment key={ci}>
                         <div ref={el => { cardEls.current[i + ':' + ci] = el; }}
-                            className={'hit-mini' + (phase === 'judge' && judge?.ok && i === turn && ci === judge.slot ? ' hit-new' : '')}>
+                            className={'hit-mini' + (c.a ? '' : ' txt') + (phase === 'judge' && judge?.ok && i === turn && ci === judge.slot ? ' hit-new' : '')}>
                             <div className="hit-mini-disc"><span>{c.y}</span></div>
                             <div className="hit-mini-title">{c.t}</div>
-                            <div className="hit-mini-artist">{c.a}</div>
+                            {c.a && <div className="hit-mini-artist">{c.a}</div>}
                         </div>
                         {slot === ci + 1 && <div className="hit-dropmark" />}
                     </React.Fragment>)}
-                    {p.cards.length === 0 && slot === null && <div className="hit-empty">{isActive ? 'גררו את התקליט לכאן' : ''}</div>}
+                    {p.cards.length === 0 && slot === null && <div className="hit-empty">{isActive ? 'גררו את הכרטיס לכאן' : ''}</div>}
                 </div>
             </div>
         </div>;
@@ -405,46 +458,55 @@ export function App() {
         <div className="hit-vinyl"><div className="hit-vinyl-hole">{loading ? '…' : (engine.current.playing ? '❚❚' : '▶')}</div></div>
     </div>;
 
+    const cat = song ? catOf(song.c) : undefined;
+    const textFace = (extra?: string) => song && <div className={'hit-card ' + (extra || '')} style={{ ['--pc' as any]: cur?.color }}>
+        <div className="hit-card-cat">{cat?.icon} {cat?.name}</div>
+        <div className="hit-card-title">{song.t}</div>
+        {song.a && <div className="hit-card-sub">{song.a}</div>}
+        <div className="hit-card-year">?</div>
+    </div>;
+    const isAudio = !!song?.u;
+
     return <div className="hit-root" dir="rtl">
-        {toast && <div className="hit-toast">{toast}</div>}
-        <div className="hit-board">
+        <div className={'hit-board n' + players.length + (axis === 'y' ? ' turn-y' : '')}>
             {players.map((p, i) => renderPanel(p, i))}
 
             <div className="hit-center">
+                {toast && <div className="hit-toast in-game" style={{ transform: `translate(-50%,-50%) rotate(${rot}deg) translateY(calc(var(--rec) * -0.5 - 4.2em))` }}>{toast}</div>}
                 <button type="button" className="hit-fs-btn" onClick={toggleFs}>{fs ? 'יציאה ממסך מלא' : 'מסך מלא'}</button>
                 {phase !== 'gameover' && cur && <>
                     <div className="hit-stack" style={{ transform: `rotate(${rot}deg)` }}>
                         <div className="hit-turn" style={{ color: cur.color }}>התור של <b>{cur.name}</b></div>
-                        <div className={'hit-record' + (drag ? ' away' : '') + (judge ? ' judged' : '')}
+                        <div className={(isAudio ? 'hit-record' : 'hit-record hit-record-card') + (drag ? ' away' : '') + (judge ? ' judged' : '')}
                             style={{ ['--pc' as any]: cur.color, boxShadow: `0 0 34px ${cur.color}66, 0 12px 32px rgba(0,0,0,0.45)` }}
                             onPointerDown={onRecordDown} onPointerMove={onRecordMove} onPointerUp={onRecordUp} onPointerCancel={() => { dragRef.current = null; setDrag(null); }}>
-                            {recordFace()}
+                            {isAudio ? recordFace() : textFace()}
                         </div>
-                        <div className="hit-hint-sm">{loading ? 'טוען שיר…' : 'הקש לשמיעה · גרור לציר שלך'}</div>
+                        <div className="hit-hint-sm">{loading ? 'טוען שיר…' : isAudio ? 'הקש לשמיעה · גרור לציר שלך' : 'גרור לציר שלך'}</div>
                     </div>
 
                     {judge && <div className={'hit-judge ' + (judge.ok ? 'ok' : 'bad')} onClick={advance}>
-                        {!judge.ok && <div className="hit-shatter" style={{ left: judge.x, top: judge.y }}><div className="hit-half left" /><div className="hit-half right" /></div>}
-                        <div className="hit-judge-face" style={{ transform: `rotate(${rot}deg)` }}>
+                        {!judge.ok && <div className={'hit-shatter' + (judge.song.u ? '' : ' card')} style={{ left: judge.x, top: judge.y }}><div className="hit-half left" /><div className="hit-half right" /></div>}
+                        <div className="hit-judge-face" style={{ transform: `translate(-50%,-50%) rotate(${rot}deg)` }}>
                             {judge.ok
                                 ? <div className="hit-chip-ok">✔ נכון! · {judge.song.y}</div>
-                                : <div className="hit-chip-bad">✖ לא נכון · {judge.song.y}<br /><span>{judge.song.t} · {judge.song.a}</span></div>}
+                                : <div className="hit-chip-bad">✖ לא נכון · {judge.song.y}<br /><span>{judge.song.t}{judge.song.a ? ' · ' + judge.song.a : ''}</span></div>}
                             <div className="hit-next-hint">הקשה להמשך</div>
                         </div>
                     </div>}
 
-                    {drag && <div className={'hit-drag-ghost' + (drag.over ? ' mini' : '')} style={{ left: drag.x, top: drag.y, transform: `translate(-50%,-50%) rotate(${rot}deg) scale(${drag.over ? 0.27 : 1})` }}>
-                        {recordFace('ghost')}
+                    {drag && <div className={'hit-drag-ghost' + (drag.over ? ' mini' : '') + (isAudio ? '' : ' card')} style={{ left: drag.x, top: drag.y, transform: `translate(-50%,-50%) rotate(${rot}deg) scale(${drag.over ? (isAudio ? 0.27 : 0.4) : 1})` }}>
+                        {isAudio ? recordFace('ghost') : textFace('ghost')}
                     </div>}
                 </>}
 
                 {phase === 'gameover' && winner && <div className="hit-win">
                     <div className="hit-win-trophy">🏆</div>
                     <div className="hit-win-name" style={{ color: winner.color }}>{winner.name} ניצח/ה!</div>
-                    <div className="hit-win-sub">{win} תקליטים נכונים על ציר הזמן</div>
+                    <div className="hit-win-sub">{win} כרטיסים נכונים על ציר הזמן</div>
                     <button type="button" className="hit-btn primary big" onClick={() => setPhase('setup')}>משחק חדש</button>
                 </div>}
             </div>
         </div>
     </div>;
-      }
+}
