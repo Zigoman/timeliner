@@ -3,6 +3,8 @@ import { CATEGORIES, Category, Item } from './categories';
 import { CustomCategory, loadCustom, saveCustom } from './categories/custom';
 import { ImportDialog } from './ImportDialog';
 import { isLoginCallback } from './importer/spotify';
+import { parseCategoryCsv, toCategoryCsv, TEMPLATE_CSV } from './categories/csv';
+import { resolveLink, searchPreview } from './audio/resolve';
 
 /** A card in the deck: an item plus the id of its category. */
 type Card = Item & { c: string };
@@ -27,8 +29,16 @@ const SIDE_ROT: Record<Side, number> = { bottom: 0, right: -90, top: 180, left: 
 const MAXLISTEN = 30;
 const JUDGE_MS = 3400;
 const MAX_LOAD_FAILS = 4;
-/** One game = one category; this is the one selected at first. */
-const DEFAULT_CATS = [CATEGORIES[0].id];
+const LAST_CAT_KEY = 'timeliner.lastCategory';
+
+/** Offers a file to the user to save. */
+function download(fileName: string, text: string) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 class AudioEngine {
     ctx: AudioContext | null = null;
@@ -138,13 +148,26 @@ export function App() {
     const [phase, setPhase] = useState<Phase>('setup');
     const [count, setCount] = useState(4);
     const [win, setWin] = useState(DEFAULT_WIN);
-    const [cats, setCats] = useState<string[]>(DEFAULT_CATS);
     const [customs, setCustoms] = useState<CustomCategory[]>(loadCustom);
     const [importing, setImporting] = useState(isLoginCallback);
     const allCats: Category[] = [...CATEGORIES, ...customs];
     const allCatsRef = useRef(allCats);
     allCatsRef.current = allCats;
     const catOf = (id: string) => allCats.find(c => c.id === id);
+    /** One game = one category: the last one chosen on this device, else the first. */
+    const defaultCats = (): string[] => {
+        const list = allCatsRef.current;
+        let last = '';
+        try { last = localStorage.getItem(LAST_CAT_KEY) || ''; } catch {}
+        const id = list.some(c => c.id === last) ? last : list[0]?.id;
+        return id ? [id] : [];
+    };
+    const [cats, setCatsState] = useState<string[]>(defaultCats);
+    const setCats = (cs: string[]) => {
+        setCatsState(cs);
+        try { if (cs[0]) localStorage.setItem(LAST_CAT_KEY, cs[0]); } catch {}
+    };
+    const csvInput = useRef<HTMLInputElement | null>(null);
 
     const addCustom = (c: CustomCategory) => {
         const next = [...customs, c];
@@ -156,7 +179,21 @@ export function App() {
         if (!window.confirm(`למחוק את הקטגוריה "${c.name}"?`)) return;
         const next = customs.filter(x => x.id !== c.id);
         setCustoms(next); saveCustom(next);
-        setCats(cs => (cs.includes(c.id) ? DEFAULT_CATS : cs));
+        if (cats.includes(c.id)) setCats(CATEGORIES[0] ? [CATEGORIES[0].id] : next[0] ? [next[0].id] : []);
+    };
+    const loadCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (!f) return;
+        const { items, skipped } = parseCategoryCsv(await f.text());
+        if (!items.length) { showToast('לא נמצאו בקובץ שורות עם טקסט ושנה. הורידו את התבנית ובדקו את העמודות', 5000); return; }
+        const name = f.name.replace(/\.csv$/i, '').trim() || 'המשחק שלי';
+        const same = customs.find(c => c.source === 'csv' && c.name === name);
+        const cat: CustomCategory = { id: same?.id || 'csv-' + Date.now().toString(36), name, icon: '📄', origin: 'device', source: 'csv', items };
+        const next = same ? customs.map(c => (c.id === same.id ? cat : c)) : [...customs, cat];
+        setCustoms(next); saveCustom(next);
+        setCats([cat.id]);
+        showToast(`נטענו ${items.length} כרטיסים` + (skipped.length ? ` · דילגנו על שורות ${skipped.slice(0, 6).join(', ')}${skipped.length > 6 ? '…' : ''}` : ''), 4500);
     };
     const [names, setNames] = useState<string[]>(['שחקן 1', 'שחקן 2', 'שחקן 3', 'שחקן 4']);
     const [players, setPlayers] = useState<Player[]>([]);
@@ -173,7 +210,7 @@ export function App() {
     const engine = useRef(new AudioEngine());
     const deck = useRef<Card[]>([]);
     const deckIdx = useRef(0);
-    const deckCats = useRef<string[]>(DEFAULT_CATS);
+    const deckCats = useRef<string[]>(cats);
     const noAudio = useRef(false);   // set when audio keeps failing to load
     const failStreak = useRef(0);
     const loadId = useRef(0);        // ignore loads that finish after the turn moved on
@@ -219,12 +256,22 @@ export function App() {
         setPhase('turn');
         if (!s.u) { setLoading(false); return; }
         setLoading(true);
-        engine.current.load(s.u).then(() => {
+        // try the card's links in order; a song with an artist can still be found by name
+        const loadCard = async (): Promise<boolean> => {
+            const candidates: (() => Promise<string | undefined>)[] = s.u!.map(l => () => resolveLink(l));
+            if (s.a) candidates.push(() => searchPreview(s.t, s.a!));
+            for (const next of candidates) {
+                const url = await next();
+                if (id !== loadId.current) return false;
+                if (!url) continue;
+                try { await engine.current.load(url); return true; } catch {}
+                if (id !== loadId.current) return false;
+            }
+            return false;
+        };
+        loadCard().then(ok => {
             if (id !== loadId.current) return;
-            failStreak.current = 0;
-            setLoading(false);
-        }).catch(() => {
-            if (id !== loadId.current) return;
+            if (ok) { failStreak.current = 0; setLoading(false); return; }
             setLoading(false);
             if (++failStreak.current < MAX_LOAD_FAILS) {
                 showToast('השיר לא נטען, מדלגים לשיר אחר');
@@ -275,7 +322,7 @@ export function App() {
                 setTurn(typeof data.turn === 'number' ? data.turn : 0);
                 setWinner(null);
                 const known = Array.isArray(data.cats) ? data.cats.filter((id: string) => allCatsRef.current.some(c => c.id === id)) : [];
-                const cs = known.length ? [known[0]] : DEFAULT_CATS;
+                const cs = known.length ? [known[0]] : defaultCats();
                 setCats(cs);
                 resetDeck(cs);
                 startTurn();
@@ -496,28 +543,33 @@ export function App() {
 
     // ---------- setup screen ----------
     if (phase === 'setup') {
+        const selCat = cats[0] ? catOf(cats[0]) : undefined;
+        const selCustom = customs.find(c => c.id === cats[0]);
         return <div className="hit-root" dir="rtl">
             {toast && <div className="hit-toast">{toast}</div>}
             {importing && <ImportDialog onClose={() => setImporting(false)} onSave={addCustom} />}
             <div className="hit-setup">
                 <div className="hit-logo">Timeliner</div>
                 <div className="hit-sub">נחשו מתי זה קרה · מי שמשלים ראשון {win} כרטיסים על הציר מנצח</div>
-                <div className="hit-cats-label">בחרו משחק:</div>
-                <div className="hit-setup-row hit-cats" role="radiogroup" aria-label="קטגוריה">
-                    {allCats.map(c => {
-                        const on = cats.includes(c.id);
-                        const custom = (c as CustomCategory).custom ? c as CustomCategory : null;
-                        return <span key={c.id} className="hit-cat-wrap">
-                            <button type="button" role="radio" aria-checked={on} className={'hit-chip hit-cat' + (on ? ' on' : '')}
-                                onClick={() => setCats([c.id])}>
-                                <span className="hit-cat-icon">{c.icon}</span>{c.name}{custom && <span className="hit-cat-count">{c.items.length}</span>}
-                            </button>
-                            {custom && <button type="button" className="hit-cat-del" aria-label={'מחיקת ' + c.name} onClick={() => removeCustom(custom)}>×</button>}
-                        </span>;
-                    })}
-                    <button type="button" className="hit-chip hit-cat hit-cat-add" onClick={() => setImporting(true)}>
-                        <span className="hit-cat-icon">➕</span>פלייליסט מ-Spotify / Apple Music
-                    </button>
+                <label className="hit-cats-label" htmlFor="hit-cat-select">בחרו משחק:</label>
+                <div className="hit-setup-row hit-cat-row">
+                    <select id="hit-cat-select" className="hit-select" value={cats[0] || ''} onChange={e => setCats([e.target.value])}>
+                        {!allCats.length && <option value="">אין משחקים, טענו קובץ CSV</option>}
+                        {CATEGORIES.length > 0 && <optgroup label="משחקים">
+                            {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name} · {c.items.length}</option>)}
+                        </optgroup>}
+                        {customs.length > 0 && <optgroup label="נשמרו במכשיר הזה">
+                            {customs.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name} · {c.items.length}</option>)}
+                        </optgroup>}
+                    </select>
+                    {selCustom && <button type="button" className="hit-btn hit-cat-del" aria-label={'מחיקת ' + selCustom.name} title="מחיקה מהמכשיר" onClick={() => removeCustom(selCustom)}>🗑</button>}
+                </div>
+                <div className="hit-setup-row hit-cat-tools">
+                    <button type="button" className="hit-chip hit-cat-add" onClick={() => csvInput.current?.click()}>📄 טעינת משחק מקובץ CSV</button>
+                    <button type="button" className="hit-chip hit-cat-add" onClick={() => setImporting(true)}>🎧 פלייליסט מ-Spotify / Apple Music</button>
+                    <button type="button" className="hit-chip hit-cat-add" onClick={() => download('timeliner-תבנית.csv', TEMPLATE_CSV)}>⬇ תבנית CSV</button>
+                    {selCat && <button type="button" className="hit-chip hit-cat-add" onClick={() => download(selCat.name + '.csv', toCategoryCsv(selCat.items))}>⬇ שמירת המשחק כ-CSV</button>}
+                    <input ref={csvInput} type="file" accept=".csv,text/csv" hidden onChange={loadCsvFile} />
                 </div>
                 <div className="hit-setup-row">
                     <span>מספר שחקנים:</span>
@@ -540,7 +592,7 @@ export function App() {
                 ))}
                 <button type="button" className="hit-big-btn" onClick={startGame}>התחילו משחק</button>
                 <button type="button" className="hit-btn hit-fs-setup" onClick={toggleFs}>{fs ? 'יציאה ממסך מלא' : 'מסך מלא'}</button>
-                <div className="hit-hint">שמו את הטאבלט באמצע, כל שחקן בצד שלו. בכל תור מופיע כרטיס (בקטגוריית המוזיקה – תקליט שמתנגן בהקשה). גוררים אותו למקום הנכון בציר הזמן שלכם לפי השנה.</div>
+                <div className="hit-hint">שמו את הטאבלט באמצע, כל שחקן בצד שלו. בכל תור מופיע כרטיס (או תקליט שמתנגן בהקשה). גוררים אותו למקום הנכון בציר הזמן שלכם לפי השנה.</div>
             </div>
         </div>;
     }

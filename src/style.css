@@ -308,10 +308,6 @@
 }
 .hit-toast.in-game { top: 50%; transition: transform .55s ease; }
 
-/* category picker */
-.hit-cats { flex-wrap: wrap; gap: 8px; }
-.hit-cat { font-size: 15px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px; }
-.hit-cat-icon { font-size: 18px; }
 
 /* ---------- win ---------- */
 .hit-win { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
@@ -327,14 +323,19 @@
 
 body { margin: 0; }
 
-/* ---------- custom categories ---------- */
-.hit-cat-wrap { position: relative; display: inline-flex; }
-.hit-cat-count { font-size: 12px; opacity: .75; background: rgba(255,255,255,.15); border-radius: 10px; padding: 0 7px; }
-.hit-cat-del {
-    position: absolute; top: -6px; inset-inline-end: -6px; width: 22px; height: 22px; border-radius: 50%;
-    border: 1px solid #4a567d; background: #2a3560; color: #ffabab; font-size: 15px; line-height: 1; cursor: pointer; padding: 0;
+/* ---------- category picker (dropdown) ---------- */
+.hit-cat-row { gap: 8px; }
+.hit-select {
+    flex: 1; min-width: 0; font: inherit; font-size: 17px; font-weight: 700; color: #fff;
+    background: #1d2540 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23aab3cc' stroke-width='2'/%3E%3C/svg%3E") no-repeat left 14px center;
+    border: 1px solid #3a4568; border-radius: 14px; padding: 12px 16px 12px 38px;
+    appearance: none; -webkit-appearance: none; cursor: pointer;
 }
-.hit-cat-add { border-style: dashed; color: #aab3cc; }
+.hit-select:focus { outline: 2px solid #4f8ef7; outline-offset: 2px; }
+.hit-select option, .hit-select optgroup { background: #1d2540; color: #fff; }
+.hit-cat-del { padding: 10px 12px; color: #ffabab; }
+.hit-cat-tools { flex-wrap: wrap; justify-content: center; gap: 8px; }
+.hit-cat-add { border-style: dashed; color: #aab3cc; font-size: 14px; padding: 7px 12px; }
 
 /* ---------- import dialog ---------- */
 .imp-backdrop {

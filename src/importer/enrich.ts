@@ -49,7 +49,7 @@ export function chooseYear(albumYear?: number, mbYear?: number): number | undefi
 
 // ---------- iTunes Search (no key; JSONP, since it does not promise CORS) ----------
 let jsonpSeq = 0;
-function jsonp(url: string, timeoutMs = 10000): Promise<any> {
+export function jsonp(url: string, timeoutMs = 10000): Promise<any> {
     return new Promise((resolve, reject) => {
         const cb = `__timelinerJsonp${++jsonpSeq}`;
         const script = document.createElement('script');
@@ -62,7 +62,7 @@ function jsonp(url: string, timeoutMs = 10000): Promise<any> {
     });
 }
 
-async function itunesPreview(t: RawTrack, country: string): Promise<string | undefined> {
+export async function itunesPreview(t: Pick<RawTrack, "title" | "artist">, country: string): Promise<string | undefined> {
     const term = encodeURIComponent(`${t.artist} ${t.title}`.slice(0, 120));
     const data = await itunesThrottle.run(() => jsonp(`https://itunes.apple.com/search?term=${term}&entity=song&limit=10&country=${encodeURIComponent(country)}`));
     for (const r of data?.results || []) {

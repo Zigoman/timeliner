@@ -92,9 +92,9 @@ export function ImportDialog({ onClose, onSave }: Props) {
             id: 'pl-' + Date.now().toString(36),
             name: name.trim() || 'הפלייליסט שלי',
             icon: '🎧',
-            custom: true,
+            origin: 'device',
             source,
-            items: usable.map(t => ({ t: t.title, a: t.artist, y: t.year!, ...(t.preview ? { u: t.preview } : {}) })),
+            items: usable.map(t => ({ t: t.title, a: t.artist, y: t.year!, ...(t.preview ? { u: [t.preview] } : {}) })),
         });
     };
 
