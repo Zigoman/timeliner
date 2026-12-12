@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CATEGORIES, Item } from './categories';
+import { CATEGORIES, Category, Item } from './categories';
+import { CustomCategory, loadCustom, saveCustom } from './categories/custom';
+import { ImportDialog } from './ImportDialog';
+import { isLoginCallback } from './importer/spotify';
 
 /** A card in the deck: an item plus the id of its category. */
 type Card = Item & { c: string };
@@ -25,7 +28,6 @@ const MAXLISTEN = 30;
 const JUDGE_MS = 3400;
 const MAX_LOAD_FAILS = 4;
 const ALL_CATS = CATEGORIES.map(c => c.id);
-const catOf = (id: string) => CATEGORIES.find(c => c.id === id);
 
 class AudioEngine {
     ctx: AudioContext | null = null;
@@ -34,6 +36,8 @@ class AudioEngine {
     startedAt = 0;
     offset = 0;
     playing = false;
+    /** used instead of the buffer when the audio host does not allow fetch() (no CORS) */
+    el: HTMLAudioElement | null = null;
     ensure(): AudioContext {
         if (!this.ctx) {
             const AC = (window as any).AudioContext || (window as any).webkitAudioContext;
@@ -43,12 +47,39 @@ class AudioEngine {
     }
     async load(url: string) {
         const ctx = this.ensure();
-        const res = await fetch(url);
+        this.buffer = null;
+        if (this.el) { this.el.pause(); this.el = null; }
+        let res: Response;
+        try { res = await fetch(url); } catch { return this.loadElement(url); }
         if (!res.ok) throw new Error('http ' + res.status);
         const ab = await res.arrayBuffer();
         this.buffer = await ctx.decodeAudioData(ab.slice(0));
     }
+    private loadElement(url: string) {
+        return new Promise<void>((resolve, reject) => {
+            const a = new Audio();
+            a.preload = 'auto';
+            // some browsers (iOS) do not preload before a tap: don't wait forever for that
+            const timer = setTimeout(() => resolve(), 5000);
+            a.addEventListener('canplay', () => { clearTimeout(timer); resolve(); }, { once: true });
+            a.addEventListener('error', () => { clearTimeout(timer); if (this.el === a) this.el = null; reject(new Error('audio element')); }, { once: true });
+            a.src = url;
+            this.el = a;
+            a.load();
+        });
+    }
     play(onEnd: () => void): void {
+        if (this.el) {
+            const a = this.el;
+            if (this.offset >= MAXLISTEN - 0.05) this.offset = 0;
+            a.currentTime = this.offset;
+            const stop = () => { a.ontimeupdate = null; a.onended = null; a.pause(); this.offset = 0; this.playing = false; onEnd(); };
+            a.ontimeupdate = () => { if (a.currentTime >= MAXLISTEN) stop(); };
+            a.onended = stop;
+            this.playing = true;
+            a.play().catch(() => { this.playing = false; onEnd(); });
+            return;
+        }
         const ctx = this.ensure();
         if (!this.buffer) return;
         if (ctx.state === 'suspended') ctx.resume();
@@ -65,6 +96,13 @@ class AudioEngine {
         src.onended = () => { if (this.source === src) { this.offset = 0; this.playing = false; onEnd(); } };
     }
     pause() {
+        if (this.el) {
+            if (!this.playing) return;
+            this.offset = this.el.currentTime;
+            this.playing = false;
+            this.el.pause();
+            return;
+        }
         if (!this.ctx || !this.playing) return;
         this.offset += this.ctx.currentTime - this.startedAt;
         this.playing = false;
@@ -73,8 +111,11 @@ class AudioEngine {
     stopSource() {
         if (this.source) { const s = this.source; this.source = null; try { s.onended = null; s.stop(); } catch {} }
     }
-    reset() { this.offset = 0; this.playing = false; this.stopSource(); }
-    elapsed() { return this.ctx && this.playing ? Math.min(MAXLISTEN, this.offset + this.ctx.currentTime - this.startedAt) : this.offset; }
+    reset() { this.offset = 0; this.playing = false; this.stopSource(); if (this.el) this.el.pause(); }
+    elapsed() {
+        if (this.el) return Math.min(MAXLISTEN, this.playing ? this.el.currentTime : this.offset);
+        return this.ctx && this.playing ? Math.min(MAXLISTEN, this.offset + this.ctx.currentTime - this.startedAt) : this.offset;
+    }
 }
 
 function shuffled<T>(arr: T[]): T[] {
@@ -83,9 +124,9 @@ function shuffled<T>(arr: T[]): T[] {
     return a;
 }
 
-function buildDeck(cats: string[], noAudio: boolean): Card[] {
+function buildDeck(cats: string[], noAudio: boolean, list: Category[]): Card[] {
     const cards: Card[] = [];
-    for (const c of CATEGORIES) {
+    for (const c of list) {
         if (!cats.includes(c.id)) continue;
         for (const it of c.items) if (!(noAudio && it.u)) cards.push({ ...it, c: c.id });
     }
@@ -97,6 +138,25 @@ export function App() {
     const [count, setCount] = useState(4);
     const [win, setWin] = useState(DEFAULT_WIN);
     const [cats, setCats] = useState<string[]>(ALL_CATS);
+    const [customs, setCustoms] = useState<CustomCategory[]>(loadCustom);
+    const [importing, setImporting] = useState(isLoginCallback);
+    const allCats: Category[] = [...CATEGORIES, ...customs];
+    const allCatsRef = useRef(allCats);
+    allCatsRef.current = allCats;
+    const catOf = (id: string) => allCats.find(c => c.id === id);
+
+    const addCustom = (c: CustomCategory) => {
+        const next = [...customs, c];
+        setCustoms(next); saveCustom(next);
+        setCats(cs => [...cs, c.id]);
+        setImporting(false);
+    };
+    const removeCustom = (c: CustomCategory) => {
+        if (!window.confirm(`למחוק את הקטגוריה "${c.name}"?`)) return;
+        const next = customs.filter(x => x.id !== c.id);
+        setCustoms(next); saveCustom(next);
+        setCats(cs => { const left = cs.filter(x => x !== c.id); return left.length ? left : ALL_CATS; });
+    };
     const [names, setNames] = useState<string[]>(['שחקן 1', 'שחקן 2', 'שחקן 3', 'שחקן 4']);
     const [players, setPlayers] = useState<Player[]>([]);
     const [turn, setTurn] = useState(0);
@@ -129,7 +189,7 @@ export function App() {
 
     const resetDeck = (cs: string[]) => {
         deckCats.current = cs;
-        deck.current = buildDeck(cs, noAudio.current);
+        deck.current = buildDeck(cs, noAudio.current, allCatsRef.current);
         deckIdx.current = 0;
     };
 
@@ -376,17 +436,25 @@ export function App() {
     if (phase === 'setup') {
         return <div className="hit-root" dir="rtl">
             {toast && <div className="hit-toast">{toast}</div>}
+            {importing && <ImportDialog onClose={() => setImporting(false)} onSave={addCustom} />}
             <div className="hit-setup">
                 <div className="hit-logo">Timeliner</div>
                 <div className="hit-sub">נחשו מתי זה קרה · מי שמשלים ראשון {win} כרטיסים על הציר מנצח</div>
                 <div className="hit-setup-row hit-cats">
-                    {CATEGORIES.map(c => {
+                    {allCats.map(c => {
                         const on = cats.includes(c.id);
-                        return <button key={c.id} type="button" className={'hit-chip hit-cat' + (on ? ' on' : '')}
-                            onClick={() => setCats(cs => on ? (cs.length > 1 ? cs.filter(x => x !== c.id) : cs) : [...cs, c.id])}>
-                            <span className="hit-cat-icon">{c.icon}</span>{c.name}
-                        </button>;
+                        const custom = (c as CustomCategory).custom ? c as CustomCategory : null;
+                        return <span key={c.id} className="hit-cat-wrap">
+                            <button type="button" className={'hit-chip hit-cat' + (on ? ' on' : '')}
+                                onClick={() => setCats(cs => on ? (cs.length > 1 ? cs.filter(x => x !== c.id) : cs) : [...cs, c.id])}>
+                                <span className="hit-cat-icon">{c.icon}</span>{c.name}{custom && <span className="hit-cat-count">{c.items.length}</span>}
+                            </button>
+                            {custom && <button type="button" className="hit-cat-del" aria-label={'מחיקת ' + c.name} onClick={() => removeCustom(custom)}>×</button>}
+                        </span>;
                     })}
+                    <button type="button" className="hit-chip hit-cat hit-cat-add" onClick={() => setImporting(true)}>
+                        <span className="hit-cat-icon">➕</span>פלייליסט מ-Spotify / Apple Music
+                    </button>
                 </div>
                 <div className="hit-setup-row">
                     <span>מספר שחקנים:</span>
