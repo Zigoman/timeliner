@@ -11,7 +11,10 @@
 
 /* ---------- setup ---------- */
 .hit-setup { max-width: 480px; margin: 0 auto; padding: 40px 24px; display: flex; flex-direction: column; gap: 14px; text-align: center; }
-.hit-logo { font-size: 34px; font-weight: 800; }
+.hit-logo {
+    font-size: 44px; font-weight: 900; letter-spacing: 1px;
+    background: linear-gradient(90deg, #ff5fd2, #4fd8ff, #ffd166); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
 .hit-sub { color: #aab3cc; font-size: 15px; margin-bottom: 8px; }
 .hit-setup-row { display: flex; align-items: center; gap: 10px; justify-content: center; }
 .hit-setup-row input {
@@ -158,6 +161,37 @@
 
 .hit-hint-sm { color: #aab3cc; font-size: 14px; }
 
+/* text card (non-audio categories) */
+.hit-record.hit-record-card { width: 290px; height: 190px; border-radius: 22px; }
+.hit-card {
+    position: relative; width: 100%; height: 100%; box-sizing: border-box;
+    border-radius: 22px; padding: 28px 18px 46px;
+    background: linear-gradient(160deg, #26304f 0%, #1a2038 100%);
+    border: 3px solid var(--pc, #4f8ef7);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    text-align: center; overflow: hidden;
+}
+.hit-card-cat { position: absolute; top: 10px; inset-inline: 0; font-size: 12px; color: #aab3cc; font-weight: 700; }
+.hit-card-title { font-size: 21px; font-weight: 800; line-height: 1.25; color: #fff; }
+.hit-card-sub { font-size: 14px; color: #c6cde2; }
+.hit-card-year {
+    position: absolute; bottom: 8px; inset-inline: 0; margin: 0 auto; width: 34px; height: 34px; border-radius: 50%;
+    background: #ffd166; color: #10152a; font-weight: 900; font-size: 20px;
+    display: flex; align-items: center; justify-content: center;
+}
+.hit-drag-ghost.card { width: 290px; height: 190px; }
+.hit-drag-ghost.card .hit-card { box-shadow: 0 18px 44px rgba(0,0,0,0.6); }
+.hit-shatter.card { width: 290px; height: 190px; }
+.hit-shatter.card .hit-half { border-radius: 22px; background: linear-gradient(160deg, #26304f 0%, #1a2038 100%); border-color: #f76b6b; }
+
+/* category picker */
+.hit-cats { flex-wrap: wrap; gap: 8px; }
+.hit-cat { font-size: 15px; padding: 8px 14px; display: inline-flex; align-items: center; gap: 6px; }
+.hit-cat-icon { font-size: 18px; }
+
+/* timeline cards without a second line get two lines of title */
+.hit-mini.txt .hit-mini-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; text-align: center; }
+
 /* fullscreen toggle */
 .hit-fs-btn {
     position: absolute; top: 0; left: 50%; transform: translateX(-50%); z-index: 65;
@@ -248,6 +282,8 @@
     .hit-mini-disc span { font-size: 11px; -webkit-text-stroke: 1px #ffd166; }
     .hit-turn { font-size: 18px; }
     .hit-shatter { width: 150px; height: 150px; }
+    .hit-record.hit-record-card { width: 250px; height: 160px; }
+    .hit-card-title { font-size: 18px; }
 }
 
 body { margin: 0; }
